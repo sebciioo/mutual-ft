@@ -1,0 +1,29 @@
+# Szybki test end-to-end (kilka minut na T4). Użycie:
+#   python -m src.loop --config configs/config.yaml configs/smoke.yaml
+paths:
+  output_dir: results/smoke
+
+data:
+  n_validation: 20
+  prompts_per_round: 16
+
+generation:
+  k: 2
+  max_new_tokens: 128
+
+judge:
+  min_pairs: 2
+
+loop:
+  rounds: 2
+
+train:
+  batch_size: 2
+  grad_accum: 1
+
+eval:
+  limit:
+    gsm8k: 20
+    mmlu: 2
+  validation_generation:
+    max_new_tokens: 128

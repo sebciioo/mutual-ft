@@ -1,0 +1,102 @@
+% =====================================================================
+% Szkielet rozdziałów 3-7 do dokumentacji etapu III.
+% Wklejcie do dokumentu z etapu II (zastępując rozdz. 4 "część planowana").
+% Ścieżki \input / \includegraphics wskazują na wynik: python -m src.report ...
+% [XX] = do uzupełnienia liczbami z Waszych przebiegów.
+% Wymaga w preambule: \usepackage{graphicx}
+% =====================================================================
+
+% ---------------------------------------------------------------- 3 (uzupełnienia)
+\subsection{Decyzje podjęte w trakcie implementacji}
+\begin{itemize}
+  \item \textbf{$k$ odpowiedzi na prompt.} Przy jednej odpowiedzi na prompt część zadań kończy się
+        remisem (oba modele dobrze albo oba źle) i nie daje pary. Każdy model generuje $k$ odpowiedzi
+        (próbkowanie, $T=[XX]$, top-$p=[XX]$). Sędzia porównuje krzyżowo wszystkie $k\times k$ pary
+        $(y_A^{(i)}, y_B^{(j)})$: każda poprawna odpowiedź zwycięzcy jest łączona z każdą błędną
+        odpowiedzią przegranego, a z jednego promptu losujemy co najwyżej [XX] par.
+  \item \textbf{Liczba kroków DPO.} Przy 100 promptach i $k=2$ powstawało ok. 60--80 par, czyli
+        4--5 kroków optymalizacji na rundę -- za mało, by zobaczyć efekt. Zwiększyliśmy liczbę
+        promptów do [XX], $k$ do [XX], liczbę epok do [XX] i zmniejszyliśmy akumulację gradientu
+        (efektywny batch [XX]), co daje ok. [XX] kroków na rundę.
+  \item \textbf{Scalanie adapterów.} Po każdej rundzie adapter LoRA jest scalany z wagami
+        (\texttt{merge\_and\_unload}). Scalony model jest punktem startu rundy $t+1$ i jednocześnie
+        jej modelem referencyjnym $\pi_\text{ref}$ (zgodnie z rozdz.~3.3), bo TRL liczy $\pi_\text{ref}$
+        jako ten sam model z wyłączonym adapterem.
+  \item \textbf{Filtry par.} Odrzucamy pary, w których stosunek długości odpowiedzi (w słowach)
+        przekracza [XX], odpowiedzi krótsze niż [XX] słów, pary identyczne i duplikaty.
+  \item \textbf{Format odpowiedzi.} Polecenie prosi o zakończenie odpowiedzi linią
+        \texttt{\#\#\#\# <liczba>} (format GSM8K). Sędzia-reguła szuka kolejno: \texttt{\#\#\#\#},
+        ,,answer is'', \texttt{\textbackslash boxed\{\}}, ostatniej liczby w tekście.
+  \item \textbf{Zapis odpowiedzi bez chat template.} Modele mają różne tokenizery, więc zapisujemy
+        sam tekst; szablon czatu nakłada dopiero trener danego modelu.
+\end{itemize}
+
+% ---------------------------------------------------------------- 4
+\section{Implementacja}
+\subsection{Struktura modułów}
+% opis z README: common, metrics, data, generate, judge, train, evaluate, loop, report
+\subsection{Przepływ danych}
+% generations.jsonl -> judge_stats.json + pairs_{A,B}.jsonl -> {A,B}/model + train_log.json
+% -> {A,B}/eval.json -> report (CSV, .tex, .png). Stan pętli: state.json, round_t/_done/
+\subsection{Konfiguracja}
+% fragment configs/config.yaml + przykłady nadpisań z CLI
+\subsection{Czasy na karcie T4}
+Przepustowość generowania: model A [XX] promptów/min, model B [XX] promptów/min ($k=[XX]$,
+do [XX] nowych tokenów).
+\input{report/tables/timings_run_v1.tex}
+
+Ze względu na limit sesji Colaba ewaluację GSM8K-test w rundach pośrednich liczymy na
+podzbiorze [XX] zadań (pierwszych [XX] z 1319, \texttt{eval.limit\_intermediate}), a pełny zbiór
+tylko dla rundy 0 i ostatniej. Kolumna ,,GSM8K: zadań'' w tabeli wyników po rundach pokazuje,
+na ilu zadaniach liczono każdy wynik; wyniki z podzbioru mają większy błąd standardowy.
+
+% ---------------------------------------------------------------- 5
+\section{Instrukcja obsługi (wstępna)}
+% git clone, pip install -r requirements.txt, testy, przykładowe komendy z README,
+% wznawianie, notatnik Colaba.
+
+% ---------------------------------------------------------------- 6
+\section{Testy (wstępne wyniki)}
+\subsection{Modele wyjściowe a literatura}
+\input{report/tables/baseline_vs_literature_run_v1.tex}
+% Omówcie różnice: liczba shotów (raport Qwen [10]: [XX]-shot; my: 5-shot), chat template
+% (apply_chat_template + fewshot_as_multiturn), sposób wyciągania odpowiedzi (strict vs flexible),
+% MMLU vs MMLU-redux, podzbiór MMLU (limit [XX] przykładów na dziedzinę, ziarno [XX]).
+% Podajemy wyniki z błędem standardowym (lm-eval). Przy ok. 1140 pytaniach MMLU stderr to ok. 1,5 p.p.,
+% więc różnice między rundami rzędu 1--2 p.p. mieszczą się w szumie.
+
+\subsection{Pary z sędziego}
+Kategorie w tabeli liczą \emph{porównania}, a nie prompty: przy $k=[XX]$ odpowiedziach na model
+każdy prompt daje $k\times k = [XX]$ porównań $(y_A^{(i)}, y_B^{(j)})$, więc 300 promptów to
+[XX] porównań. Z porównań rozstrzygających (dokładnie jedna odpowiedź poprawna) powstają pary;
+kolumna ,,Ponad limit/prompt'' to pary odcięte limitem [XX] par na prompt.
+\input{report/tables/judge_run_v1.tex}
+
+\subsection{Wyniki po rundach}
+\input{report/tables/rounds_run_v1.tex}
+\begin{figure}[h]\centering
+  \includegraphics[width=0.48\textwidth]{report/plots/run_v1_gsm8k_exact_match_flexible_extract.png}
+  \includegraphics[width=0.48\textwidth]{report/plots/run_v1_mmlu_acc_none.png}
+  \caption{GSM8K i MMLU po kolejnych rundach (runda 0 = model wyjściowy).}
+\end{figure}
+\begin{figure}[h]\centering
+  \includegraphics[width=0.48\textwidth]{report/plots/run_v1_val_avg_words.png}
+  \includegraphics[width=0.48\textwidth]{report/plots/run_v1_val_distinct_2.png}
+  \caption{Średnia długość odpowiedzi i distinct-2 na zbiorze walidacyjnym.}
+\end{figure}
+
+\subsection{Krzywe treningowe DPO}
+\begin{figure}[h]\centering
+  \includegraphics[width=\textwidth]{report/plots/run_v1_dpo_round_1.png}
+  \caption{Strata DPO i \texttt{rewards/margins} w rundzie 1.}
+\end{figure}
+
+% ---------------------------------------------------------------- 7
+\section{Wstępne wnioski}
+\begin{itemize}
+  \item Co działa: [pętla end-to-end, wznawianie, spadek straty / wzrost marginesu].
+  \item Co zaskoczyło: [np. B prawie zawsze przegrywa: B dobrze/A źle tylko [XX]\% porównań].
+  \item Poprawa czy pogorszenie: [GSM8K/MMLU po rundach, długość, distinct-n].
+  \item Plan na etap IV: wariant 2 i SPIN jako punkt odniesienia, sędzia-LLM z oceną w obu
+        kolejnościach, prompty UltraFeedback, porównanie sędziów, więcej rund i promptów.
+\end{itemize}

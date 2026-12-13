@@ -1,0 +1,19 @@
+# Wyniki z literatury do porównania z naszym baseline'em (rozdz. 6 dokumentacji).
+# UWAGA: KAŻDĄ wartość zweryfikujcie w źródle przed wpisaniem do dokumentacji
+# (tabela w raporcie [10] / model card). Wartości null = do uzupełnienia.
+# value w %, setting = jak mierzyli autorzy (liczba shotów, CoT, wersja zbioru).
+
+A:
+  gsm8k:
+    value: 49.6
+    setting: "Qwen2.5 Tech. Report [10], tabela modeli Instruct 0.5B (wartość do weryfikacji)"
+  mmlu:
+    value: null
+    setting: "Raport podaje dla Instruct MMLU-redux/MMLU-Pro, nie MMLU; dla bazowego 0.5B MMLU ok. 47.5 (do weryfikacji)"
+B:
+  gsm8k:
+    value: null
+    setting: "Model card HuggingFaceTB/SmolLM2-360M-Instruct (sekcja Evaluation) - uzupełnić"
+  mmlu:
+    value: null
+    setting: "Model card SmolLM2-360M-Instruct - zwykle MMLU w formacie cloze (MMLU-cf), uzupełnić"

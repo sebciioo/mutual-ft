@@ -1,0 +1,129 @@
+# =====================================================================
+# Główna konfiguracja: wzajemny fine-tuning dwóch LLM-ów (etap III)
+# Każdą wartość można nadpisać z CLI:
+#   python -m src.loop --config configs/config.yaml --rounds 3 --set train.beta=0.2
+# Kilka plików configu jest łączonych po kolei (późniejszy nadpisuje wcześniejszy):
+#   --config configs/config.yaml configs/smoke.yaml
+# =====================================================================
+
+seed: 42
+
+paths:
+  # Na Colabie nadpisz: --output_dir /content/drive/MyDrive/nlp_mutual/run_v1
+  output_dir: results/run_v1
+  literature: configs/literature.yaml
+
+models:
+  A:
+    name: Qwen2.5-0.5B-Instruct
+    path: Qwen/Qwen2.5-0.5B-Instruct
+  B:
+    name: SmolLM2-360M-Instruct
+    path: HuggingFaceTB/SmolLM2-360M-Instruct
+
+data:
+  dataset: openai/gsm8k
+  subset: main
+  split: train              # prompty treningowe i walidacyjne pochodzą z GSM8K-train
+  n_validation: 200         # odłożony zbiór walidacyjny (dryf, różnorodność, dokładność)
+  prompts_per_round: 300    # |P_t|; przy 100 promptach DPO dostaje tylko kilka kroków optymalizacji
+  # {question} zostanie podmienione na treść zadania
+  prompt_template: |-
+    Solve the following math problem step by step. On the last line write the final numeric answer in the form "#### <number>".
+
+    Problem: {question}
+
+generation:
+  k: 4                      # odpowiedzi na prompt; sędzia porównuje krzyżowo k x k par
+  max_new_tokens: 256
+  temperature: 0.7          # 0 = greedy (wtedy k musi być 1)
+  top_p: 0.95
+  batch_size: 16
+  dtype: float16            # T4 nie obsługuje dobrze bfloat16
+
+judge:
+  type: rule                # rule | llm (llm = etap IV)
+  max_length_ratio: 3.0     # odrzuć parę, gdy dłuższa odpowiedź ma > 3x więcej słów
+  min_words: 3              # odrzuć puste/obcięte odpowiedzi
+  min_pairs: 8              # mniej par => model nie jest trenowany w tej rundzie
+  max_pairs_per_prompt: 4   # limit par z jednego promptu (żeby jeden prompt nie dominował)
+  dedupe: true              # usuń identyczne pary (chosen, rejected)
+
+loop:
+  rounds: 2
+  variant: "1"              # "1" zwycięzca uczy obu | "2" uczenie od partnera | "spin" samodzielny SPIN
+  train_models: [A, B]
+  eval_baseline: true       # runda 0 = ewaluacja modeli wyjściowych
+  keep_models: all          # all | last (last kasuje scalone modele z poprzednich rund)
+  early_stopping:
+    enabled: false
+    metric: "gsm8k/exact_match,flexible-extract"
+    max_drop: 0.02          # stop, gdy metryka spadnie o > 2 p.p. dla wszystkich modeli
+
+train:
+  beta: 0.1
+  learning_rate: 5.0e-5
+  epochs: 2
+  batch_size: 4
+  grad_accum: 2             # efektywny batch 8
+  min_optimizer_steps: 30   # poniżej tej liczby kroków: ostrzeżenie w logu (efekt może być niewidoczny)
+  lr_scheduler: cosine
+  warmup_ratio: 0.1
+  max_length: 512
+  max_prompt_length: 256
+  fp16: true
+  gradient_checkpointing: true
+  torch_dtype: float32      # wagi podczas treningu (AMP fp16 wymaga fp32)
+  save_dtype: bfloat16      # zapis scalonego modelu
+  save_adapter: true
+  logging_steps: 1
+  lora:
+    r: 16
+    alpha: 32
+    dropout: 0.05
+    target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+
+eval:
+  run_lm_eval: true
+  tasks: [gsm8k, mmlu]
+  num_fewshot:
+    gsm8k: 5
+    mmlu: 5
+  limit:                    # null = pełny zbiór; dla mmlu limit jest PER dziedzinę (57 dziedzin)
+    gsm8k: null
+    mmlu: 20
+  # Rundy pośrednie (nie 0 i nie ostatnia) liczone taniej, żeby zmieścić rundę w sesji Colaba.
+  # null = jak w 'limit' (pełna ewaluacja w każdej rundzie). Np. --set eval.limit_intermediate.gsm8k=500
+  limit_intermediate:
+    gsm8k: null
+    mmlu: 20
+  batch_size: 8
+  apply_chat_template: true
+  fewshot_as_multiturn: true
+  dtype: float16
+  validation_metrics: true  # długość, distinct-n i dokładność na zbiorze walidacyjnym
+  distinct_n: [1, 2, 3]
+  sanity:                   # ostrzeżenie, gdy odpowiedzi wyglądają na zepsute (np. NaN w fp16)
+    max_empty_frac: 0.1
+    max_no_answer_frac: 0.2
+  validation_generation:
+    k: 1
+    max_new_tokens: 256
+    temperature: 0
+    top_p: 1.0
+    batch_size: 32
+    dtype: float16
+
+report:
+  out_dir: results/report
+  metrics:                  # metryki na wykresach "po rundach"
+    - "gsm8k/exact_match,flexible-extract"
+    - "gsm8k/exact_match,strict-match"
+    - "mmlu/acc,none"
+    - "val/accuracy"
+    - "val/avg_words"
+    - "val/distinct_2"
+  colors:
+    A: "#2a78d6"
+    B: "#eb6834"
+  dpi: 200
